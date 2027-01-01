@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0] - 2027-01-01
+
+- Home-Assistant-Discovery klassifiziert allgemeine `ActiveEnergy`/Wirkarbeit als `total`; nur richtungsbezogene Wirk- und Blindarbeitszähler bleiben `total_increasing`.
+- Wasser-, Gas-, allgemeine Volumen-, Durchfluss-, Füllstands- und Niederschlagsmesswerte erhalten passende Home-Assistant-Geräte- und State-Klassen.
+- Historische Verbrauchswerte bleiben als Zeitraumsummen `total`; `ApparentEnergy` behält ohne nicht unterstützte HA-Geräteklasse einen kumulativen State.
+- Historische Verbrauchsaggregation erkennt neben elektrischer Energie auch Verbrauchs-/Zählerbezeichnungen für sonstige Medien.
+- Web-Updates installieren jetzt den exakt geprüften GitHub-Release-Tag statt beliebiger Upstream-Branch-Commits.
+- Die Release-Version wird über den bestehenden GitHub-Action-Workflow aus dem passenden `v<version>`-Tag veröffentlicht.
+
 ## [0.4.13] - 2026-10-29
 
 - Live-, Historien- und Discovery-Pfade klonen pro Messwert nicht mehr die vollständige Laufzeitkonfiguration inklusive retained Discoveries, sondern verwenden einen kleinen öffentlichen Konfigurations-Snapshot.

@@ -172,6 +172,45 @@ export function normalizeMeasurement(measurement = {}) {
   };
 }
 
+const HA_VOLUME_UNITS = new Set(['mL', 'L', 'm³', 'gal', 'ft³', 'CCF', 'MCF']);
+const HA_VOLUME_FLOW_UNITS = new Set([
+  'mL/s', 'L/s', 'L/min', 'L/h', 'm³/s', 'm³/min', 'm³/h',
+  'ft³/h', 'ft³/min', 'gal/min', 'gal/h', 'gal/d'
+]);
+const HA_PRECIPITATION_UNITS = new Set(['mm', 'cm', 'in']);
+const HA_PRECIPITATION_INTENSITY_UNITS = new Set(['mm/h', 'mm/d', 'in/h', 'in/d']);
+
+function measurementIdentity(measurement = {}) {
+  return `${measurement.value || ''} ${measurement.name || ''} ${measurement.typeLabel || ''}`.trim();
+}
+
+function isDirectionalEnergyCounter(measurement, identity) {
+  const value = String(measurement.value || '');
+  if (/^(?:Active|Reactive)Energy$/i.test(value)) return false;
+  return /^(?:Active|Reactive)Energy(?:Consumed|Supplied|Delivered|IndConsumed|IndSupplied|CapConsumed|CapSupplied)$/i.test(value)
+    || /(?:consumed|supplied|delivered|import|export|bezug|bezogen|geliefert)/i.test(identity);
+}
+
+function isCumulativeMediaIdentity(identity) {
+  return /(?:consum(?:ed|ption)?|verbrauch|usage|used|zähler|meter|counter|bezug|bezogen|geliefert|supplied|delivered|import|export)/i.test(identity);
+}
+
+function isStorageIdentity(identity) {
+  return /(?:tank|füllstand|fuellstand|level|füllmenge|fuellmenge|inhalt|storage|bestand|wasserstand)/i.test(identity);
+}
+
+function isWaterIdentity(identity) {
+  return /(?:wasser|water)/i.test(identity);
+}
+
+function isGasIdentity(identity) {
+  return /(?:\bgas\b|gasverbrauch|gasconsum|gasmeter)/i.test(identity);
+}
+
+function isPrecipitationIdentity(identity) {
+  return /(?:niederschlag|regen|rain|precipitation)/i.test(identity);
+}
+
 // Only assign HA classes for compatible native units. Display-unit preferences
 // never change the MQTT unit (e.g. an API value in Wh stays Wh); an explicit
 // decimal preference is forwarded as a Home Assistant display suggestion.
@@ -189,22 +228,55 @@ export function homeAssistantSensorMetadata(measurement, { historical = false } 
     temperature: ['°C', '°F', 'K']
   };
   let deviceClass = Object.keys(unitsByClass).find((key) => unitsByClass[key].includes(unit));
-  const identity = `${measurement.value} ${measurement.name}`;
+  const identity = measurementIdentity(measurement);
+  const volumeUnit = HA_VOLUME_UNITS.has(unit);
+  const volumeFlowUnit = HA_VOLUME_FLOW_UNITS.has(unit);
+  const precipitationUnit = HA_PRECIPITATION_UNITS.has(unit);
+  const precipitationIntensityUnit = HA_PRECIPITATION_INTENSITY_UNITS.has(unit);
+  const genericEnergy = /^(?:Active|Reactive)Energy$/i.test(String(measurement.value || ''));
+  const cumulativeMedia = !genericEnergy && isCumulativeMediaIdentity(identity);
+  const storage = volumeUnit && isStorageIdentity(identity);
+  const directionalCounter = isDirectionalEnergyCounter(measurement, identity);
+  const apparentEnergy = baseUnit === 'VAh' || /^ApparentEnergy/i.test(String(measurement.value || ''));
+
+  if (volumeFlowUnit) {
+    deviceClass = 'volume_flow_rate';
+  } else if (storage) {
+    deviceClass = 'volume_storage';
+  } else if (volumeUnit && isWaterIdentity(identity)) {
+    deviceClass = 'water';
+  } else if (volumeUnit && isGasIdentity(identity)) {
+    deviceClass = 'gas';
+  } else if (volumeUnit && cumulativeMedia) {
+    deviceClass = 'volume';
+  } else if (precipitationIntensityUnit && isPrecipitationIdentity(identity)) {
+    deviceClass = 'precipitation_intensity';
+  } else if (precipitationUnit && isPrecipitationIdentity(identity)) {
+    deviceClass = 'precipitation';
+  }
   if ((!unit || unit === '%') && /power.?factor|cos.?phi|leistungsfaktor/i.test(identity)) deviceClass = 'power_factor';
-  const energy = deviceClass === 'energy' || deviceClass === 'reactive_energy' || baseUnit === 'VAh';
+  const accumulatingClass = ['energy', 'reactive_energy', 'water', 'gas', 'volume', 'precipitation'].includes(deviceClass);
+  const accumulating = accumulatingClass || apparentEnergy;
   // Separate consumption/production counters increase; a signed net meter can
   // decrease and must never be classified as total_increasing.
   const net = /\bnet\b|EnergyNet\b|netto|saldo|balance|signed|difference/i.test(identity);
-  const counter = /^(?:Active|Reactive|Apparent)Energy/i.test(measurement.value)
-    || /(?:wirk|blind|schein)arbeit|consumed|delivered|import|export|bezug|bezogen|geliefert|zähler/i.test(identity);
+  const monotonic = apparentEnergy
+    || directionalCounter
+    || (['energy', 'reactive_energy', 'water', 'gas', 'volume'].includes(deviceClass) && cumulativeMedia)
+    || (deviceClass === 'precipitation' && isPrecipitationIdentity(identity));
   const configuredDecimals = measurement.displaySettings?.decimals;
   return {
     device_class: deviceClass,
-    state_class: energy ? (historical ? 'total' : (counter && !net ? 'total_increasing' : 'total')) : 'measurement',
+    state_class: accumulating
+      ? (historical ? 'total' : (monotonic && !net ? 'total_increasing' : 'total'))
+      : 'measurement',
     unit_of_measurement: unit || undefined,
     suggested_display_precision: Number.isInteger(configuredDecimals)
       ? configuredDecimals
-      : ['voltage', 'power', 'current', 'frequency', 'apparent_power', 'reactive_power', 'temperature', 'power_factor'].includes(deviceClass) ? 1 : undefined
+      : [
+        'voltage', 'power', 'current', 'frequency', 'apparent_power', 'reactive_power',
+        'temperature', 'power_factor', 'volume_flow_rate', 'precipitation', 'precipitation_intensity'
+      ].includes(deviceClass) ? 1 : undefined
   };
 }
 

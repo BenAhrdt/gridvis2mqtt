@@ -18,7 +18,11 @@ export function measurementDisplayName(measurement) {
 }
 
 export function measurementUnitInfo(measurement) {
-  const unit = String(measurement?.unit || '').trim().replace('μ', 'µ').replace('VAr', 'var');
+  const unit = String(measurement?.unit || '')
+    .trim()
+    .replace('μ', 'µ')
+    .replace('VAr', 'var')
+    .replace(/^m(?:\^|\s*)3$/i, 'm³');
   const match = unit.match(/^([µmkMGT]?)(Wh|varh|VAh|W|VA|var|V|A|Hz|J)$/);
   return match
     ? { unit, baseUnit: match[2], factor: PREFIX_FACTORS[match[1]], scalable: true }

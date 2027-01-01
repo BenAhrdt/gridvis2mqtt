@@ -1757,7 +1757,7 @@ function historicalUsesEnergyApi(measurement = {}) {
   const unit = String(measurement.unit || '').trim().replace('μ', 'µ').replace('VAr', 'var');
   const match = unit.match(/^[µmkMGT]?(Wh|varh|VAh|J)$/);
   if (match) return true;
-  return /energy|consum|deliver|wirkarbeit|arbeit/i.test(
+  return /energy|consum|deliver|verbrauch|usage|used|zähler|meter|wirkarbeit|arbeit/i.test(
     `${measurement.value || ''} ${measurement.name || ''} ${measurement.typeLabel || ''}`
   );
 }
@@ -2801,7 +2801,8 @@ async function startApplicationUpdate() {
         ...process.env,
         GRIDVIS2MQTT_UPDATE_STATUS_FILE: updateStatusPath,
         GRIDVIS2MQTT_UPDATE_OPERATION_ID: operationId,
-        GRIDVIS2MQTT_UPDATE_TARGET_VERSION: update.latestRelease?.version || ''
+        GRIDVIS2MQTT_UPDATE_TARGET_VERSION: update.latestRelease?.version || '',
+        GRIDVIS2MQTT_UPDATE_TARGET_TAG: update.latestRelease?.tagName || ''
       }
     });
     updateProcess = child;

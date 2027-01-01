@@ -59,14 +59,17 @@ test('supports optional custom display names without changing the measurement id
   assert.deepEqual(display.normalizeDisplaySettings({ name: '   ' }, energy), {});
 });
 
-test('discovers active energy counters with native Wh and unambiguous names', () => {
-  for (const [value, name] of [
-    ['ActiveEnergy', 'Wirkarbeit'], ['ActiveEnergyConsumed', 'Bezogene Wirkarbeit'], ['ActiveEnergyDelivered', 'Gelieferte Wirkarbeit']
+test('discovers directional active energy counters and net active energy correctly', () => {
+  for (const [value, name, stateClass] of [
+    ['ActiveEnergy', 'Wirkarbeit', 'total'],
+    ['ActiveEnergyConsumed', 'Bezogene Wirkarbeit', 'total_increasing'],
+    ['ActiveEnergySupplied', 'Gelieferte Wirkarbeit', 'total_increasing'],
+    ['ActiveEnergyDelivered', 'Gelieferte Wirkarbeit', 'total_increasing']
   ]) {
-    const message = buildHomeAssistantDiscovery({ project: 'Haus', device: { id: 26 }, measurement: { ...energy, value, displaySettings: { unit: 'MWh', decimals: 3 } } });
+    const message = buildHomeAssistantDiscovery({ project: 'Haus', device: { id: 26 }, measurement: { ...energy, value, name, displaySettings: { unit: 'MWh', decimals: 3 } } });
     assert.equal(message.payload.name, `${name} Summe L1..L3`);
     assert.equal(message.payload.device_class, 'energy');
-    assert.equal(message.payload.state_class, 'total_increasing');
+    assert.equal(message.payload.state_class, stateClass);
     assert.equal(message.payload.unit_of_measurement, 'Wh');
     assert.equal(message.payload.value_template, '{{ value_json.value }}');
   }
@@ -74,6 +77,37 @@ test('discovers active energy counters with native Wh and unambiguous names', ()
   assert.equal(net.payload.state_class, 'total');
   const custom = buildHomeAssistantDiscovery({ device: { id: 26 }, measurement: { ...energy, displaySettings: { name: 'Hausverbrauch', decimals: 2 } } });
   assert.equal(custom.payload.name, 'Hausverbrauch');
+});
+
+test('discovers non-electric media with Home Assistant compatible classes', () => {
+  for (const [measurement, deviceClass, stateClass, unit] of [
+    [{ value: 'WaterConsumed', name: 'Wasserverbrauch', unit: 'm³' }, 'water', 'total_increasing', 'm³'],
+    [{ value: 'GasConsumed', name: 'Gasverbrauch', unit: 'm3' }, 'gas', 'total_increasing', 'm³'],
+    [{ value: 'VolumeConsumed', name: 'Verbrauch Gesamtvolumen', unit: 'L' }, 'volume', 'total_increasing', 'L'],
+    [{ value: 'WaterFlow', name: 'Wasserdurchfluss', unit: 'm³/h' }, 'volume_flow_rate', 'measurement', 'm³/h'],
+    [{ value: 'TankLevel', name: 'Tankinhalt', unit: 'L' }, 'volume_storage', 'measurement', 'L'],
+    [{ value: 'HeatConsumed', name: 'Wärmeverbrauch', unit: 'kWh' }, 'energy', 'total_increasing', 'kWh'],
+    [{ value: 'PrecipitationTotal', name: 'Niederschlag', unit: 'mm' }, 'precipitation', 'total_increasing', 'mm']
+  ]) {
+    const message = buildHomeAssistantDiscovery({ device: { id: 26 }, measurement });
+    assert.equal(message.payload.device_class, deviceClass, measurement.value);
+    assert.equal(message.payload.state_class, stateClass, measurement.value);
+    assert.equal(message.payload.unit_of_measurement, unit, measurement.value);
+  }
+
+  const apparent = buildHomeAssistantDiscovery({
+    device: { id: 26 },
+    measurement: { value: 'ApparentEnergy', name: 'Scheinarbeit', unit: 'VAh' }
+  });
+  assert.equal(apparent.payload.device_class, undefined);
+  assert.equal(apparent.payload.state_class, 'total_increasing');
+
+  const historical = buildHomeAssistantDiscovery({
+    device: { id: 26 },
+    measurement: { value: 'WaterConsumed', name: 'Wasserverbrauch', unit: 'm³', historical: true, historyRange: 'today' }
+  });
+  assert.equal(historical.payload.device_class, 'water');
+  assert.equal(historical.payload.state_class, 'total');
 });
 
 test('uses HA-compatible classes and native units for electrical measurements', () => {

@@ -21,6 +21,7 @@ NPM_BIN="$(command -v npm || true)"
 STATUS_FILE="${GRIDVIS2MQTT_UPDATE_STATUS_FILE:-$DATA_DIR/update-status.json}"
 OPERATION_ID="${GRIDVIS2MQTT_UPDATE_OPERATION_ID:-manual-$(date +%s)}"
 TARGET_VERSION="${GRIDVIS2MQTT_UPDATE_TARGET_VERSION:-}"
+TARGET_TAG="${GRIDVIS2MQTT_UPDATE_TARGET_TAG:-}"
 STARTED_AT="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 BEFORE_VERSION='unbekannt'
 
@@ -90,7 +91,15 @@ start_seconds="$(date +%s)"
 [[ -d "$INSTALL_DIR/.git" ]] || fail "Kein Git-Repository unter $INSTALL_DIR gefunden."
 [[ -n "$NPM_BIN" ]] || fail 'npm wurde nicht gefunden.'
 
-if ! git -C "$INSTALL_DIR" diff --quiet || ! git -C "$INSTALL_DIR" diff --cached --quiet; then
+if [[ -z "$TARGET_TAG" && -n "$TARGET_VERSION" ]]; then
+  TARGET_TAG="v${TARGET_VERSION#v}"
+fi
+[[ -n "$TARGET_TAG" ]] || fail 'Kein Release-Tag übergeben. Das Update muss aus einer veröffentlichten GitHub-Release gestartet werden.'
+[[ "$TARGET_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
+  || fail "Ungültiger Release-Tag: $TARGET_TAG"
+TARGET_VERSION="${TARGET_TAG#v}"
+
+if [[ -n "$(git -C "$INSTALL_DIR" status --porcelain --untracked-files=all)" ]]; then
   fail 'Das Repository enthält lokale Änderungen. Bitte zuerst sichern oder committen.'
 fi
 
@@ -105,21 +114,32 @@ tar --exclude='./backups' -C "$DATA_DIR" -czf "$backup_file" .
 chmod 0600 "$backup_file"
 
 log "Aktuelle Version: $BEFORE_VERSION"
-log 'Remote-Änderungen werden geladen'
+log "Release-Tag wird geladen: $TARGET_TAG"
 write_status running download 20 'Neue Release wird heruntergeladen ...' "$TARGET_VERSION"
-git -C "$INSTALL_DIR" fetch --all --tags --prune --progress 2>&1 | while IFS= read -r line; do
+git -C "$INSTALL_DIR" fetch origin "refs/tags/$TARGET_TAG:refs/tags/$TARGET_TAG" --force --progress 2>&1 | while IFS= read -r line; do
   if [[ "$line" =~ ([0-9]{1,3})% ]]; then
     fetch_progress="${BASH_REMATCH[1]}"
     write_status running download "$((20 + fetch_progress * 25 / 100))" "Download läuft (${fetch_progress} %) ..." "$TARGET_VERSION"
   fi
 done
 
-upstream="$(git -C "$INSTALL_DIR" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
-[[ -n "$upstream" ]] || fail 'Kein Upstream-Branch für das Repository eingerichtet.'
-write_status running install 50 'Neue Release wird installiert ...' "$TARGET_VERSION"
-git -C "$INSTALL_DIR" merge --ff-only "$upstream"
+target_package_version="$(git -C "$INSTALL_DIR" show "$TARGET_TAG:package.json" | node -e '
+  let input = "";
+  process.stdin.on("data", (chunk) => { input += chunk; });
+  process.stdin.on("end", () => {
+    try { process.stdout.write(String(JSON.parse(input).version || "")); }
+    catch { process.exitCode = 1; }
+  });
+')"
+[[ "$target_package_version" == "$TARGET_VERSION" ]] \
+  || fail "Release-Tag $TARGET_TAG enthält package.json-Version $target_package_version statt $TARGET_VERSION."
 
-TARGET_VERSION="$(node -p "require('$INSTALL_DIR/package.json').version" 2>/dev/null || printf '%s' "$TARGET_VERSION")"
+write_status running install 50 "Release $TARGET_TAG wird installiert ..." "$TARGET_VERSION"
+git -C "$INSTALL_DIR" checkout --detach "$TARGET_TAG"
+
+installed_version="$(node -p "require('$INSTALL_DIR/package.json').version" 2>/dev/null || printf '')"
+[[ "$installed_version" == "$TARGET_VERSION" ]] \
+  || fail "Installierte package.json-Version $installed_version stimmt nicht mit $TARGET_VERSION überein."
 write_status running dependencies 60 'Produktionsabhängigkeiten werden aktualisiert ...' "$TARGET_VERSION"
 
 log 'Produktionsabhängigkeiten werden aktualisiert'

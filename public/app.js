@@ -2682,7 +2682,7 @@ function isHistoricalMeasurement(measurement) {
 function historicalUsesEnergyApi(measurement) {
   const baseUnit = measurementUnitInfo(measurement).baseUnit;
   if (['Wh', 'varh', 'VAh', 'J'].includes(baseUnit)) return true;
-  return /energy|consum|deliver|wirkarbeit|arbeit/i.test(
+  return /energy|consum|deliver|verbrauch|usage|used|zähler|meter|wirkarbeit|arbeit/i.test(
     `${measurement?.value || ''} ${measurement?.name || ''} ${measurement?.typeLabel || ''}`
   );
 }

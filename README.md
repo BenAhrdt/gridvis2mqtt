@@ -51,6 +51,12 @@ Für den Produktivbetrieb `NODE_ENV=production` setzen und Zugangsdaten über Um
 
 Die Oberfläche ist anschließend unter [http://localhost:8080](http://localhost:8080) erreichbar.
 
+### Releases und Updates
+
+Neue Versionen werden über Tags im Format `v<SemVer>` veröffentlicht. Der CI-Workflow prüft zuerst Syntax, Tests und Installationsskripte und erstellt danach automatisch das GitHub-Release mit den Changelog-Notizen.
+
+Bei einer Installation aus dem Git-Repository kann ein Administrator unter `Administration -> Update` nach einer veröffentlichten GitHub-Release suchen und sie installieren. Das Update verwendet ausschließlich den exakt geprüften Release-Tag, sichert die Laufzeitdaten, installiert die Produktionsabhängigkeiten, startet den systemd-Dienst neu und prüft anschließend dessen Erreichbarkeit. Lokale Änderungen im Installationsrepository müssen vorher gesichert oder entfernt werden.
+
 ## Erstinstallation auf Debian 13
 
 Die folgende Erstinstallation ist für ein frisches Debian-13-System beziehungsweise einen Debian-13-LXC beschrieben. Sie wird als `root` ausgeführt; bei einer Anmeldung mit einem normalen Benutzer kann `sudo` vor die Systembefehle gesetzt werden.
@@ -126,10 +132,10 @@ Standardmäßig verwendet die Installation `/opt/gridvis2mqtt`, `/var/lib/gridvi
 Ein Update kann aus dem installierten Git-Klon oder – sobald eine GitHub-Release veröffentlicht wurde – direkt in `Verwaltung → Einstellungen` gestartet werden:
 
 ```bash
-/opt/gridvis2mqtt/update.sh
+GRIDVIS2MQTT_UPDATE_TARGET_TAG=v0.5.0 /opt/gridvis2mqtt/update.sh
 ```
 
-Dabei werden lokale Änderungen abgelehnt, Laufzeitdaten gesichert, der Fast-forward-Stand geladen, Abhängigkeiten aktualisiert, der Dienst neu gestartet und die Erreichbarkeit geprüft. Die Ausgabe beziehungsweise die Oberfläche zeigt Download-Fortschritt, aktuellen Schritt und Gesamtlaufzeit. Voraussetzung ist, dass das Zielverzeichnis ein Git-Klon mit konfiguriertem `origin`-Remote und Upstream-Branch ist.
+Dabei werden lokale Änderungen abgelehnt, Laufzeitdaten gesichert, der exakt angeforderte Release-Tag geladen, Abhängigkeiten aktualisiert, der Dienst neu gestartet und die Erreichbarkeit geprüft. Die Ausgabe beziehungsweise die Oberfläche zeigt Download-Fortschritt, aktuellen Schritt und Gesamtlaufzeit. Das Skript wird normalerweise durch die Oberfläche mit einem geprüften Release-Tag gestartet; ein manueller Aufruf benötigt `GRIDVIS2MQTT_UPDATE_TARGET_TAG=v<version>`. Voraussetzung ist ein Git-Klon mit konfiguriertem `origin`-Remote.
 
 Wenn das Repository noch nicht auf GitHub liegt, kann der aktuelle Stand zunächst per `rsync` vom Entwicklungs-LXC auf den Produktiv-LXC übertragen werden. Dabei wird nur der Anwendungscode kopiert; die Laufzeitdaten unter `/var/lib/gridvis2mqtt` bleiben erhalten:
 
@@ -168,11 +174,11 @@ Für dieses Repository ist folgende Einrichtung vorgesehen:
 ```bash
 git remote add origin https://github.com/BenAhrdt/gridvis2mqtt.git
 git push -u origin main
-git tag -a v0.4.2 -m "Release v0.4.2"
-git push origin v0.4.2
+git tag -a v0.5.0 -m "Release v0.5.0"
+git push origin v0.5.0
 ```
 
-Anschließend wird auf GitHub aus dem Tag `v0.4.2` automatisch eine veröffentlichte Release angelegt. Vor jedem Tag laufen in GitHub Actions automatisch `npm ci`, die Syntaxprüfung, die Tests, die Bash-Syntaxprüfung und – bei einem `v*`-Tag – der Abgleich mit der Version aus `package.json`. Erst wenn alle Matrix-Tests erfolgreich sind, wird die Release erstellt und der passende Abschnitt aus `CHANGELOG.md` übernommen. Die Versionsnummern verwenden Semantic Versioning (`MAJOR.MINOR.PATCH`); die Updateprüfung berücksichtigt nur gültige veröffentlichte Release-Tags wie `v0.4.2` oder `v1.0.0`. Entwürfe und Pre-Releases werden für den produktiven Updatekanal nicht verwendet.
+Anschließend wird auf GitHub aus dem Tag `v0.5.0` automatisch eine veröffentlichte Release angelegt. Vor jedem Tag laufen in GitHub Actions automatisch `npm ci`, die Syntaxprüfung, die Tests, die Bash-Syntaxprüfung und – bei einem `v*`-Tag – der Abgleich mit der Version aus `package.json`. Erst wenn alle Matrix-Tests erfolgreich sind, wird die Release erstellt und der passende Abschnitt aus `CHANGELOG.md` übernommen. Die Versionsnummern verwenden Semantic Versioning (`MAJOR.MINOR.PATCH`); die Updateprüfung berücksichtigt nur gültige veröffentlichte Release-Tags. Entwürfe und Pre-Releases werden für den produktiven Updatekanal nicht verwendet.
 
 Empfohlener Release-Ablauf:
 
@@ -217,7 +223,7 @@ Discovery-Konfigurationen und Availability-Topics werden retained veröffentlich
 
 Spannung und Leistung werden standardmäßig ohne Nachkommastellen angezeigt. Arbeit wird abhängig vom Betrag in Wh (unter 1000 Wh, 0 Nachkommastellen), kWh (unter 1000000 Wh, 1 Nachkommastelle) oder MWh (ab 1000000 Wh, 3 Nachkommastellen) dargestellt. Im Einstellungsdialog eines Messwerts lassen sich Anzeigeeinheit und Nachkommastellen unabhängig überschreiben oder auf Standard zurücksetzen. Für Geräte und Messwerte kann zusätzlich pro Projekt ein eigener Anzeigename hinterlegt werden. Die Einstellungen werden im Backend-Gerätezustand gespeichert.
 
-Die Anzeige verändert keine MQTT-Nutzdaten: Werte und Genauigkeit bleiben wie von der API geliefert, beispielsweise Wirkarbeit in Wh. Eigene Geräte- und Messwertnamen werden für die Geräteübersicht, Kacheln und Home-Assistant-Discovery verwendet; Werte, Topics und IDs bleiben stabil. Die Discovery verwendet passende Sensor-Klassen für Energie, Leistung, Spannung, Strom, Frequenz, Blind-/Scheinleistung und Temperatur. Wirkarbeit, bezogene und gelieferte Wirkarbeit werden als `energy` mit `state_class: total_increasing` veröffentlicht (Zählerstand; ein Rückgang wird von Home Assistant als neuer Zählerzyklus behandelt). Explizite Netto-Energiezähler erhalten `total`. Ohne eigenen Messwertnamen ist die Kanalbezeichnung weiterhin Teil des Sensornamens.
+Die Anzeige verändert keine MQTT-Nutzdaten: Werte und Genauigkeit bleiben wie von der API geliefert, beispielsweise Wirkarbeit in Wh. Eigene Geräte- und Messwertnamen werden für die Geräteübersicht, Kacheln und Home-Assistant-Discovery verwendet; Werte, Topics und IDs bleiben stabil. Die Discovery verwendet passende Sensor-Klassen für Energie, Leistung, Spannung, Strom, Frequenz, Blind-/Scheinleistung, Temperatur, Wasser, Gas, Volumen und Durchfluss. Allgemeine Wirkarbeit sowie Netto-/Differenzwerte werden als `energy` mit `state_class: total` veröffentlicht. Bezogene und gelieferte Wirk- bzw. Blindarbeit sowie andere eindeutig kumulative Verbrauchszähler erhalten `total_increasing`. Historische Zeitraumsummen erhalten `total`; Durchfluss und Füllstände bleiben `measurement`. Ohne eigenen Messwertnamen ist die Kanalbezeichnung weiterhin Teil des Sensornamens.
 
 Referenz: [MQTT Sensor](https://www.home-assistant.io/integrations/sensor.mqtt/), [Sensor-Klassen](https://developers.home-assistant.io/docs/core/entity/sensor/).
 
